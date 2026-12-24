@@ -40,7 +40,6 @@ async def on_ready():
     except Exception as e:
         print(f"[-] Sync error: {e}")
 
-# ===== /zaplacone =====
 @tree.command(name="zaplacone", description="Wyślij plik na tym kanale")
 @app_commands.describe(produkt="deepseek / chatgpt / ddos / ofoonline")
 async def zaplacone_cmd(interaction: discord.Interaction, produkt: str):
@@ -63,25 +62,23 @@ async def zaplacone_cmd(interaction: discord.Interaction, produkt: str):
         )
         return
 
-    # OSOBA, KTÓRA WPISAŁA /zaplacone
-    buyer = interaction.user
+    # OSOBA, KTÓRA WPISAŁA /zaplacone — jej nick, ID, avatar
+    user_who_typed = interaction.user
 
     e = discord.Embed(
         title="✅ Płatność potwierdzona!",
         description=(
             f"**Produkt:** {p['emoji']} **{p['name']}**\n\n"
-            f"**Kupujący:** {buyer.mention}\n"
-            f"**ID kupującego:** `{buyer.id}`\n\n"
+            f"**Kupujący:** {user_who_typed.mention}\n"
+            f"**ID kupującego:** `{user_who_typed.id}`\n\n"
             f"Dziękujemy za zakup w **OFO Store**!\n"
             f"Plik do pobrania znajduje się w załączniku poniżej 👇"
         ),
         color=discord.Color.green()
     )
 
-    # avatar osoby, która wpisała /zaplacone
-    e.set_thumbnail(url=buyer.display_avatar.url)
-
-    e.set_footer(text=f"OFO // Anonymous Security Division • ID: {buyer.id}")
+    e.set_thumbnail(url=user_who_typed.display_avatar.url)
+    e.set_footer(text=f"OFO // Anonymous Security Division • ID: {user_who_typed.id}")
     e.timestamp = now()
 
     try:
@@ -92,9 +89,8 @@ async def zaplacone_cmd(interaction: discord.Interaction, produkt: str):
 
     await interaction.followup.send("✅ Plik wysłany.", ephemeral=True)
 
-# ===== /dodaj — wrzuć plik z załącznika =====
 @tree.command(name="dodaj", description="Dodaj plik z załącznika na hosting")
-@app_commands.describe(produkt="Klucz produktu (deepseek / chatgpt / ddos / ofoonline)", zalacznik="Plik do zapisania")
+@app_commands.describe(produkt="deepseek / chatgpt / ddos / ofoonline", zalacznik="Plik do zapisania")
 async def dodaj_cmd(interaction: discord.Interaction, produkt: str, zalacznik: discord.Attachment):
     if not interaction.user.guild_permissions.administrator:
         await interaction.response.send_message("❌ Tylko admin.", ephemeral=True)
@@ -115,7 +111,6 @@ async def dodaj_cmd(interaction: discord.Interaction, produkt: str, zalacznik: d
 
     try:
         data = await zalacznik.read()
-
         with open(file_path, "wb") as f:
             f.write(data)
 
@@ -124,12 +119,10 @@ async def dodaj_cmd(interaction: discord.Interaction, produkt: str, zalacznik: d
             f"✅ Zapisano `{p['file']}` ({size_mb:.2f} MB) jako `{key}`.",
             ephemeral=True
         )
-        print(f"[+] Uploaded {zalacznik.filename} -> {file_path} ({size_mb:.2f} MB)")
 
     except Exception as e:
         await interaction.followup.send(f"❌ Błąd zapisu: `{e}`", ephemeral=True)
 
-# ===== /dodajlink =====
 @tree.command(name="dodajlink", description="Pobierz plik z linku i zapisz na hostingu")
 @app_commands.describe(url="Link do pliku", nazwa="Klucz produktu (np. ddos)")
 async def dodajlink_cmd(interaction: discord.Interaction, url: str, nazwa: str):
@@ -169,7 +162,6 @@ async def dodajlink_cmd(interaction: discord.Interaction, url: str, nazwa: str):
     except Exception as e:
         await interaction.followup.send(f"❌ Błąd: `{e}`", ephemeral=True)
 
-# ===== /usunplik =====
 @tree.command(name="usunplik", description="Usuń plik z hostingu")
 @app_commands.describe(nazwa="Klucz produktu")
 async def usunplik_cmd(interaction: discord.Interaction, nazwa: str):
@@ -191,7 +183,6 @@ async def usunplik_cmd(interaction: discord.Interaction, nazwa: str):
     os.remove(file_path)
     await interaction.response.send_message(f"🗑️ Usunięto `{p['file']}`.", ephemeral=True)
 
-# ===== /produkty =====
 @tree.command(name="produkty", description="Lista produktów")
 async def produkty_cmd(interaction: discord.Interaction):
     e = discord.Embed(title="📦 OFO Store — Produkty", color=discord.Color.green())
@@ -207,7 +198,6 @@ async def produkty_cmd(interaction: discord.Interaction):
     e.timestamp = now()
     await interaction.response.send_message(embed=e, ephemeral=True)
 
-# ===== /ping =====
 @tree.command(name="ping", description="Ping")
 async def ping_cmd(interaction: discord.Interaction):
     await interaction.response.send_message(f"🏓 Pong! {round(bot.latency * 1000)}ms", ephemeral=True)
