@@ -4,7 +4,7 @@
 import discord
 from discord.ext import commands
 from discord import app_commands
-import os, datetime, aiohttp, json, traceback
+import os, datetime, aiohttp, json, traceback, re
 from dotenv import load_dotenv
 
 load_dotenv()
@@ -13,7 +13,6 @@ TOKEN = os.getenv("DISCORD_TOKEN")
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 PRODUCTS_FILE = os.path.join(BASE_DIR, "products.json")
 
-# ===== DOMYŚLNE PRODUKTY =====
 DEFAULT_PRODUCTS = {
     "deepseek":   {"name": "Deepseek Prompt By OFO",  "file": "Deepseek_prompt_By_OFO.txt",  "emoji": "🧠"},
     "chatgpt":    {"name": "ChatGPT Prompt By OFO",   "file": "Chat_gpt_prompt_By_OFO.txt", "emoji": "🤖"},
@@ -21,7 +20,6 @@ DEFAULT_PRODUCTS = {
     "ofoonline":  {"name": "OFO.online.jar",          "file": "OFO.online.jar",             "emoji": "🌐"},
 }
 
-# ===== WCZYTAJ / ZAPISZ PRODUKTY =====
 def load_products():
     if os.path.exists(PRODUCTS_FILE):
         try:
@@ -49,6 +47,38 @@ tree = bot.tree
 
 def now():
     return datetime.datetime.now(datetime.timezone.utc)
+
+def extract_filename(url, resp, key):
+    """Wyciąga nazwę pliku z URL albo z Content-Disposition. Rozszerzenie zachowane."""
+    # 1. Content-Disposition
+    cd = resp.headers.get("Content-Disposition", "")
+    m = re.search(r'filename\*?=(?:UTF-8\'\')?"?([^";]+)"?', cd)
+    if m:
+        name = m.group(1).strip()
+        if "." in name:
+            return name
+    # 2. Ostatni segment URL
+    last = url.split("/")[-1].split("?")[0]
+    if last and "." in last:
+        return last
+    # 3. Content-Type → rozszerzenie
+    ct = resp.headers.get("Content-Type", "").lower()
+    ext_map = {
+        "application/zip": ".zip",
+        "application/x-zip-compressed": ".zip",
+        "application/x-rar-compressed": ".rar",
+        "application/x-msdownload": ".exe",
+        "application/octet-stream": ".exe",
+        "text/plain": ".txt",
+        "application/java-archive": ".jar",
+        "application/pdf": ".pdf",
+        "application/x-executable": ".exe",
+    }
+    for ctype, ext in ext_map.items():
+        if ctype in ct:
+            return f"{key}{ext}"
+    # 4. fallback — .bin
+    return f"{key}.bin"
 
 @bot.event
 async def on_ready():
@@ -125,7 +155,7 @@ async def zaplacone_cmd(
         except Exception:
             pass
 
-# ===== /dodajprodukt — dodaj nowy produkt (z linku) =====
+# ===== /dodajprodukt — nowy produkt z linku =====
 @tree.command(name="dodajprodukt", description="Dodaj nowy produkt z linku")
 @app_commands.describe(
     klucz="Krótki klucz (np. enigma)",
@@ -154,7 +184,6 @@ async def dodajprodukt_cmd(
         )
         return
 
-    # pobierz plik z URL
     try:
         async with aiohttp.ClientSession() as session:
             async with session.get(url) as resp:
@@ -162,22 +191,13 @@ async def dodajprodukt_cmd(
                     await interaction.followup.send(f"❌ HTTP {resp.status}", ephemeral=True)
                     return
                 data = await resp.read()
-
-        # nazwa pliku — z URL albo z nazwy produktu
-        filename = url.split("/")[-1].split("?")[0] or f"{key}.bin"
-        if "." not in filename:
-            filename = f"{key}.bin"
+                filename = extract_filename(url, resp, key)
 
         file_path = os.path.join(BASE_DIR, filename)
         with open(file_path, "wb") as f:
             f.write(data)
 
-        # dodaj do PRODUCTS
-        PRODUCTS[key] = {
-            "name": nazwa,
-            "file": filename,
-            "emoji": emoji
-        }
+        PRODUCTS[key] = {"name": nazwa, "file": filename, "emoji": emoji}
         save_products(PRODUCTS)
 
         size_mb = len(data) / (1024 * 1024)
@@ -193,7 +213,7 @@ async def dodajprodukt_cmd(
         await interaction.followup.send(f"❌ Błąd: `{e}`", ephemeral=True)
         traceback.print_exc()
 
-# ===== /dodaj — dodaj plik do istniejącego produktu =====
+# ===== /dodaj — plik z załącznika =====
 @tree.command(name="dodaj", description="Dodaj plik z załącznika do istniejącego produktu")
 @app_commands.describe(produkt="Klucz produktu", zalacznik="Plik do zapisania")
 async def dodaj_cmd(interaction: discord.Interaction, produkt: str, zalacznik: discord.Attachment):
@@ -212,16 +232,23 @@ async def dodaj_cmd(interaction: discord.Interaction, produkt: str, zalacznik: d
         return
 
     p = PRODUCTS[key]
-    file_path = os.path.join(BASE_DIR, p["file"])
+    # zachowaj rozszerzenie z załącznika
+    ext = os.path.splitext(zalacznik.filename)[1] or os.path.splitext(p["file"])[1]
+    new_file = f"{key}{ext}"
+    file_path = os.path.join(BASE_DIR, new_file)
 
     try:
         data = await zalacznik.read()
         with open(file_path, "wb") as f:
             f.write(data)
 
+        # aktualizuj products.json
+        PRODUCTS[key]["file"] = new_file
+        save_products(PRODUCTS)
+
         size_mb = len(data) / (1024 * 1024)
         await interaction.followup.send(
-            f"✅ Zapisano `{p['file']}` ({size_mb:.2f} MB) jako `{key}`.",
+            f"✅ Zapisano `{new_file}` ({size_mb:.2f} MB) jako `{key}`.",
             ephemeral=True
         )
         print(f"[+] Uploaded {zalacznik.filename} -> {file_path}")
@@ -229,7 +256,7 @@ async def dodaj_cmd(interaction: discord.Interaction, produkt: str, zalacznik: d
     except Exception as e:
         await interaction.followup.send(f"❌ Błąd zapisu: `{e}`", ephemeral=True)
 
-# ===== /dodajlink — podmień plik istniejącego produktu z linku =====
+# ===== /dodajlink — podmień plik produktu z linku =====
 @tree.command(name="dodajlink", description="Pobierz plik z linku i zapisz jako produkt")
 @app_commands.describe(url="Link do pliku", nazwa="Klucz produktu (np. ddos)")
 async def dodajlink_cmd(interaction: discord.Interaction, url: str, nazwa: str):
@@ -248,7 +275,6 @@ async def dodajlink_cmd(interaction: discord.Interaction, url: str, nazwa: str):
         return
 
     p = PRODUCTS[key]
-    file_path = os.path.join(BASE_DIR, p["file"])
 
     try:
         async with aiohttp.ClientSession() as session:
@@ -257,13 +283,18 @@ async def dodajlink_cmd(interaction: discord.Interaction, url: str, nazwa: str):
                     await interaction.followup.send(f"❌ HTTP {resp.status}", ephemeral=True)
                     return
                 data = await resp.read()
+                filename = extract_filename(url, resp, key)
 
+        file_path = os.path.join(BASE_DIR, filename)
         with open(file_path, "wb") as f:
             f.write(data)
 
+        PRODUCTS[key]["file"] = filename
+        save_products(PRODUCTS)
+
         size_mb = len(data) / (1024 * 1024)
         await interaction.followup.send(
-            f"✅ Zapisano `{p['file']}` ({size_mb:.2f} MB)", ephemeral=True
+            f"✅ Zapisano `{filename}` ({size_mb:.2f} MB) jako `{key}`.", ephemeral=True
         )
 
     except Exception as e:
@@ -305,7 +336,7 @@ async def produkty_cmd(interaction: discord.Interaction):
             status = "✅" if exists else "❌"
             e.add_field(
                 name=f"{p.get('emoji','📦')} {p['name']} {status}",
-                value=f"Klucz: `{key}` • Komenda: `/zaplacone {key}`",
+                value=f"Klucz: `{key}` • Plik: `{p['file']}` • `/zaplacone {key}`",
                 inline=False
             )
     e.set_footer(text="OFO // Anonymous Security Division")
