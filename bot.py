@@ -1,4 +1,4 @@
-# bot.py — OFO Store Bot: /zaplacone wysyła plik + /dodaj (załącznik)
+# bot.py — OFO Store Bot
 # wymagania: discord.py==2.3.2, python-dotenv==1.0.0, aiohttp, audioop-lts
 
 import discord
@@ -41,8 +41,11 @@ async def on_ready():
         print(f"[-] Sync error: {e}")
 
 @tree.command(name="zaplacone", description="Wyślij plik na tym kanale")
-@app_commands.describe(produkt="deepseek / chatgpt / ddos / ofoonline")
-async def zaplacone_cmd(interaction: discord.Interaction, produkt: str):
+@app_commands.describe(
+    produkt="deepseek / chatgpt / ddos / ofoonline",
+    kupujacy="Osoba kupująca (opcjonalnie, domyślnie Ty)"
+)
+async def zaplacone_cmd(interaction: discord.Interaction, produkt: str, kupujacy: discord.Member = None):
     await interaction.response.defer(ephemeral=True)
 
     key = produkt.lower()
@@ -62,23 +65,29 @@ async def zaplacone_cmd(interaction: discord.Interaction, produkt: str):
         )
         return
 
-    # OSOBA, KTÓRA WPISAŁA /zaplacone — jej nick, ID, avatar
-    user_who_typed = interaction.user
+    # kupujący: jeśli podano, to ten; jeśli nie — osoba, która wpisała komendę
+    buyer = kupujacy if kupujacy else interaction.user
+    # sprzedający = osoba, która wpisała /zaplacone
+    seller = interaction.user
 
     e = discord.Embed(
         title="✅ Płatność potwierdzona!",
         description=(
             f"**Produkt:** {p['emoji']} **{p['name']}**\n\n"
-            f"**Kupujący:** {user_who_typed.mention}\n"
-            f"**ID kupującego:** `{user_who_typed.id}`\n\n"
+            f"**Kupujący:** {buyer.mention}\n"
+            f"**ID kupującego:** `{buyer.id}`\n\n"
+            f"**Sprzedający:** {seller.mention}\n"
+            f"**ID sprzedającego:** `{seller.id}`\n\n"
             f"Dziękujemy za zakup w **OFO Store**!\n"
             f"Plik do pobrania znajduje się w załączniku poniżej 👇"
         ),
         color=discord.Color.green()
     )
 
-    e.set_thumbnail(url=user_who_typed.display_avatar.url)
-    e.set_footer(text=f"OFO // Anonymous Security Division • ID: {user_who_typed.id}")
+    # avatar kupującego
+    e.set_thumbnail(url=buyer.display_avatar.url)
+
+    e.set_footer(text=f"OFO // Anonymous Security Division • Kupujący: {buyer.id} • Sprzedający: {seller.id}")
     e.timestamp = now()
 
     try:
