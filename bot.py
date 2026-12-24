@@ -83,10 +83,8 @@ async def zaplacone_cmd(
             title="✅ Płatność potwierdzona!",
             description=(
                 f"**Produkt:** {p['emoji']} **{p['name']}**\n\n"
-                f"**Kupujący:** {kupujacy.mention}\n"
-                f"**ID kupującego:** `{kupujacy.id}`\n\n"
-                f"**Sprzedający:** {sprzedajacy.mention}\n"
-                f"**ID sprzedającego:** `{sprzedajacy.id}`\n\n"
+                f"**Kupujący:** {kupujacy.mention}\n\n"
+                f"**Sprzedający:** {sprzedajacy.mention}\n\n"
                 f"Dziękujemy za zakup w **OFO Store**!\n"
                 f"Plik do pobrania znajduje się w załączniku poniżej 👇"
             ),
