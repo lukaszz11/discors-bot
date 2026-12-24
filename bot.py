@@ -1,23 +1,43 @@
-# bot.py — OFO Store Bot: /zaplacone + /dodaj + /dodajlink + /usunplik + /produkty + /ping
+# bot.py — OFO Store Bot: dynamiczne produkty + /zaplacone + /dodaj + /dodajlink
 # wymagania: discord.py==2.3.2, python-dotenv==1.0.0, aiohttp, audioop-lts
 
 import discord
 from discord.ext import commands
 from discord import app_commands
-import os, datetime, aiohttp, traceback
+import os, datetime, aiohttp, json, traceback
 from dotenv import load_dotenv
 
 load_dotenv()
 
 TOKEN = os.getenv("DISCORD_TOKEN")
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+PRODUCTS_FILE = os.path.join(BASE_DIR, "products.json")
 
-PRODUCTS = {
+# ===== DOMYŚLNE PRODUKTY =====
+DEFAULT_PRODUCTS = {
     "deepseek":   {"name": "Deepseek Prompt By OFO",  "file": "Deepseek_prompt_By_OFO.txt",  "emoji": "🧠"},
     "chatgpt":    {"name": "ChatGPT Prompt By OFO",   "file": "Chat_gpt_prompt_By_OFO.txt", "emoji": "🤖"},
     "ddos":       {"name": "ddos By OFO",             "file": "ddos By OFO.exe",            "emoji": "💥"},
     "ofoonline":  {"name": "OFO.online.jar",          "file": "OFO.online.jar",             "emoji": "🌐"},
 }
+
+# ===== WCZYTAJ / ZAPISZ PRODUKTY =====
+def load_products():
+    if os.path.exists(PRODUCTS_FILE):
+        try:
+            with open(PRODUCTS_FILE, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            if isinstance(data, dict) and data:
+                return data
+        except Exception:
+            pass
+    return dict(DEFAULT_PRODUCTS)
+
+def save_products(products):
+    with open(PRODUCTS_FILE, "w", encoding="utf-8") as f:
+        json.dump(products, f, indent=2, ensure_ascii=False)
+
+PRODUCTS = load_products()
 
 intents = discord.Intents.default()
 intents.members = True
@@ -34,16 +54,17 @@ def now():
 async def on_ready():
     print(f"[+] Bot online: {bot.user}")
     print(f"[+] BASE_DIR: {BASE_DIR}")
+    print(f"[+] Products: {list(PRODUCTS.keys())}")
     try:
         synced = await tree.sync()
         print(f"[+] Synced {len(synced)} commands")
     except Exception as e:
         print(f"[-] Sync error: {e}")
 
-# ===== /zaplacone (3 WYMAGANE POLA) =====
+# ===== /zaplacone =====
 @tree.command(name="zaplacone", description="Wyślij plik na tym kanale")
 @app_commands.describe(
-    produkt="deepseek / chatgpt / ddos / ofoonline",
+    produkt="Klucz produktu (z /produkty)",
     kupujacy="Nick gracza kupującego (@wzmianka)",
     sprzedajacy="Nick sprzedającego (@wzmianka)"
 )
@@ -71,8 +92,6 @@ async def zaplacone_cmd(
         p = PRODUCTS[key]
         file_path = os.path.join(BASE_DIR, p["file"])
 
-        print(f"[+] /zaplacone: {key}, file={file_path}, exists={os.path.exists(file_path)}")
-
         if not os.path.exists(file_path):
             await interaction.followup.send(
                 f"❌ Brak pliku `{p['file']}` na serwerze.", ephemeral=True
@@ -82,7 +101,7 @@ async def zaplacone_cmd(
         e = discord.Embed(
             title="✅ Płatność potwierdzona!",
             description=(
-                f"**Produkt:** {p['emoji']} **{p['name']}**\n\n"
+                f"**Produkt:** {p.get('emoji','📦')} **{p['name']}**\n\n"
                 f"**Kupujący:** {kupujacy.mention}\n\n"
                 f"**Sprzedający:** {sprzedajacy.mention}\n\n"
                 f"Dziękujemy za zakup w **OFO Store**!\n"
@@ -106,9 +125,77 @@ async def zaplacone_cmd(
         except Exception:
             pass
 
-# ===== /dodaj (plik z załącznika na hosting) =====
-@tree.command(name="dodaj", description="Dodaj plik z załącznika na hosting")
-@app_commands.describe(produkt="deepseek / chatgpt / ddos / ofoonline", zalacznik="Plik do zapisania")
+# ===== /dodajprodukt — dodaj nowy produkt (z linku) =====
+@tree.command(name="dodajprodukt", description="Dodaj nowy produkt z linku")
+@app_commands.describe(
+    klucz="Krótki klucz (np. enigma)",
+    nazwa="Nazwa wyświetlana (np. Enigma Legit v4)",
+    url="Link do pliku",
+    emoji="Emoji (opcjonalnie, np. 🌍)"
+)
+async def dodajprodukt_cmd(
+    interaction: discord.Interaction,
+    klucz: str,
+    nazwa: str,
+    url: str,
+    emoji: str = "📦"
+):
+    if not interaction.user.guild_permissions.administrator:
+        await interaction.response.send_message("❌ Tylko admin.", ephemeral=True)
+        return
+
+    await interaction.response.defer(ephemeral=True)
+
+    key = klucz.lower().strip()
+    if key in PRODUCTS:
+        await interaction.followup.send(
+            f"❌ Produkt `{key}` już istnieje. Użyj `/usunprodukt {key}` żeby usunąć.",
+            ephemeral=True
+        )
+        return
+
+    # pobierz plik z URL
+    try:
+        async with aiohttp.ClientSession() as session:
+            async with session.get(url) as resp:
+                if resp.status != 200:
+                    await interaction.followup.send(f"❌ HTTP {resp.status}", ephemeral=True)
+                    return
+                data = await resp.read()
+
+        # nazwa pliku — z URL albo z nazwy produktu
+        filename = url.split("/")[-1].split("?")[0] or f"{key}.bin"
+        if "." not in filename:
+            filename = f"{key}.bin"
+
+        file_path = os.path.join(BASE_DIR, filename)
+        with open(file_path, "wb") as f:
+            f.write(data)
+
+        # dodaj do PRODUCTS
+        PRODUCTS[key] = {
+            "name": nazwa,
+            "file": filename,
+            "emoji": emoji
+        }
+        save_products(PRODUCTS)
+
+        size_mb = len(data) / (1024 * 1024)
+        await interaction.followup.send(
+            f"✅ Dodano produkt `{key}`: **{nazwa}**\n"
+            f"Plik: `{filename}` ({size_mb:.2f} MB)\n"
+            f"Komenda: `/zaplacone {key}`",
+            ephemeral=True
+        )
+        print(f"[+] New product: {key} -> {filename} ({size_mb:.2f} MB)")
+
+    except Exception as e:
+        await interaction.followup.send(f"❌ Błąd: `{e}`", ephemeral=True)
+        traceback.print_exc()
+
+# ===== /dodaj — dodaj plik do istniejącego produktu =====
+@tree.command(name="dodaj", description="Dodaj plik z załącznika do istniejącego produktu")
+@app_commands.describe(produkt="Klucz produktu", zalacznik="Plik do zapisania")
 async def dodaj_cmd(interaction: discord.Interaction, produkt: str, zalacznik: discord.Attachment):
     if not interaction.user.guild_permissions.administrator:
         await interaction.response.send_message("❌ Tylko admin.", ephemeral=True)
@@ -137,13 +224,13 @@ async def dodaj_cmd(interaction: discord.Interaction, produkt: str, zalacznik: d
             f"✅ Zapisano `{p['file']}` ({size_mb:.2f} MB) jako `{key}`.",
             ephemeral=True
         )
-        print(f"[+] Uploaded {zalacznik.filename} -> {file_path} ({size_mb:.2f} MB)")
+        print(f"[+] Uploaded {zalacznik.filename} -> {file_path}")
 
     except Exception as e:
         await interaction.followup.send(f"❌ Błąd zapisu: `{e}`", ephemeral=True)
 
-# ===== /dodajlink (plik z linku na hosting) =====
-@tree.command(name="dodajlink", description="Pobierz plik z linku i zapisz na hostingu")
+# ===== /dodajlink — podmień plik istniejącego produktu z linku =====
+@tree.command(name="dodajlink", description="Pobierz plik z linku i zapisz jako produkt")
 @app_commands.describe(url="Link do pliku", nazwa="Klucz produktu (np. ddos)")
 async def dodajlink_cmd(interaction: discord.Interaction, url: str, nazwa: str):
     if not interaction.user.guild_permissions.administrator:
@@ -178,45 +265,49 @@ async def dodajlink_cmd(interaction: discord.Interaction, url: str, nazwa: str):
         await interaction.followup.send(
             f"✅ Zapisano `{p['file']}` ({size_mb:.2f} MB)", ephemeral=True
         )
-        print(f"[+] Downloaded {url} -> {file_path} ({size_mb:.2f} MB)")
 
     except Exception as e:
         await interaction.followup.send(f"❌ Błąd: `{e}`", ephemeral=True)
 
-# ===== /usunplik =====
-@tree.command(name="usunplik", description="Usuń plik z hostingu")
-@app_commands.describe(nazwa="Klucz produktu")
-async def usunplik_cmd(interaction: discord.Interaction, nazwa: str):
+# ===== /usunprodukt =====
+@tree.command(name="usunprodukt", description="Usuń produkt z listy i hostingu")
+@app_commands.describe(klucz="Klucz produktu")
+async def usunprodukt_cmd(interaction: discord.Interaction, klucz: str):
     if not interaction.user.guild_permissions.administrator:
         await interaction.response.send_message("❌ Tylko admin.", ephemeral=True)
         return
 
-    key = nazwa.lower().strip()
+    key = klucz.lower().strip()
     if key not in PRODUCTS:
-        await interaction.response.send_message(f"❌ Nieznany klucz: `{nazwa}`", ephemeral=True)
+        await interaction.response.send_message(f"❌ Nieznany klucz: `{klucz}`", ephemeral=True)
         return
 
-    p = PRODUCTS[key]
+    p = PRODUCTS.pop(key)
+    save_products(PRODUCTS)
+
     file_path = os.path.join(BASE_DIR, p["file"])
-    if not os.path.exists(file_path):
-        await interaction.response.send_message(f"❌ Plik `{p['file']}` nie istnieje.", ephemeral=True)
-        return
+    if os.path.exists(file_path):
+        os.remove(file_path)
 
-    os.remove(file_path)
-    await interaction.response.send_message(f"🗑️ Usunięto `{p['file']}`.", ephemeral=True)
+    await interaction.response.send_message(
+        f"🗑️ Usunięto produkt `{key}` ({p['name']}).", ephemeral=True
+    )
 
 # ===== /produkty =====
 @tree.command(name="produkty", description="Lista produktów")
 async def produkty_cmd(interaction: discord.Interaction):
     e = discord.Embed(title="📦 OFO Store — Produkty", color=discord.Color.green())
-    for key, p in PRODUCTS.items():
-        exists = os.path.exists(os.path.join(BASE_DIR, p["file"]))
-        status = "✅" if exists else "❌"
-        e.add_field(
-            name=f"{p['emoji']} {p['name']} {status}",
-            value=f"`/zaplacone {key}`",
-            inline=False
-        )
+    if not PRODUCTS:
+        e.description = "*Brak produktów.*"
+    else:
+        for key, p in PRODUCTS.items():
+            exists = os.path.exists(os.path.join(BASE_DIR, p["file"]))
+            status = "✅" if exists else "❌"
+            e.add_field(
+                name=f"{p.get('emoji','📦')} {p['name']} {status}",
+                value=f"Klucz: `{key}` • Komenda: `/zaplacone {key}`",
+                inline=False
+            )
     e.set_footer(text="OFO // Anonymous Security Division")
     e.timestamp = now()
     await interaction.response.send_message(embed=e, ephemeral=True)
