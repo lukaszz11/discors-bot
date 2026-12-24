@@ -85,7 +85,6 @@ async def zaplacone_cmd(
         ),
         color=discord.Color.green()
     )
-    # avatar kupującego
     e.set_thumbnail(url=kupujacy.display_avatar.url)
     e.set_footer(text=f"OFO // Anonymous Security Division • Kupujący: {kupujacy.id} • Sprzedający: {sprzedajacy.id}")
     e.timestamp = now()
