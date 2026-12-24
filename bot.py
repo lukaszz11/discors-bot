@@ -1,4 +1,4 @@
-# bot.py — OFO Store Bot: /zaplacone (produkt + kupujacy + sprzedajacy) + /dodaj
+# bot.py — OFO Store Bot: /zaplacone + /dodaj + /dodajlink + /usunplik + /produkty + /ping
 # wymagania: discord.py==2.3.2, python-dotenv==1.0.0, aiohttp, audioop-lts
 
 import discord
@@ -28,19 +28,19 @@ bot = commands.Bot(command_prefix="!", intents=intents)
 tree = bot.tree
 
 def now():
-    return datetime.datetime.utcnow()
+    return datetime.datetime.now(datetime.timezone.utc)
 
 @bot.event
 async def on_ready():
     print(f"[+] Bot online: {bot.user}")
     print(f"[+] BASE_DIR: {BASE_DIR}")
-    print(f"[+] Files: {os.listdir(BASE_DIR)}")
     try:
         synced = await tree.sync()
         print(f"[+] Synced {len(synced)} commands")
     except Exception as e:
         print(f"[-] Sync error: {e}")
 
+# ===== /zaplacone (3 WYMAGANE POLA) =====
 @tree.command(name="zaplacone", description="Wyślij plik na tym kanale")
 @app_commands.describe(
     produkt="deepseek / chatgpt / ddos / ofoonline",
@@ -93,7 +93,7 @@ async def zaplacone_cmd(
             color=discord.Color.green()
         )
         e.set_thumbnail(url=kupujacy.display_avatar.url)
-        e.set_footer(text=f"OFO // Anonymous Security Division • Kupujący: {kupujacy.id} • Sprzedający: {sprzedajacy.id}")
+        e.set_footer(text="OFO // Anonymous Security Division")
         e.timestamp = now()
 
         await interaction.channel.send(embed=e, file=discord.File(file_path))
@@ -108,6 +108,7 @@ async def zaplacone_cmd(
         except Exception:
             pass
 
+# ===== /dodaj (plik z załącznika na hosting) =====
 @tree.command(name="dodaj", description="Dodaj plik z załącznika na hosting")
 @app_commands.describe(produkt="deepseek / chatgpt / ddos / ofoonline", zalacznik="Plik do zapisania")
 async def dodaj_cmd(interaction: discord.Interaction, produkt: str, zalacznik: discord.Attachment):
@@ -117,7 +118,7 @@ async def dodaj_cmd(interaction: discord.Interaction, produkt: str, zalacznik: d
 
     await interaction.response.defer(ephemeral=True)
 
-    key = produkt.lower()
+    key = produkt.lower().strip()
     if key not in PRODUCTS:
         await interaction.followup.send(
             f"❌ Nieznany klucz: `{produkt}`\nDostępne: {', '.join(PRODUCTS.keys())}",
@@ -132,14 +133,18 @@ async def dodaj_cmd(interaction: discord.Interaction, produkt: str, zalacznik: d
         data = await zalacznik.read()
         with open(file_path, "wb") as f:
             f.write(data)
+
         size_mb = len(data) / (1024 * 1024)
         await interaction.followup.send(
             f"✅ Zapisano `{p['file']}` ({size_mb:.2f} MB) jako `{key}`.",
             ephemeral=True
         )
+        print(f"[+] Uploaded {zalacznik.filename} -> {file_path} ({size_mb:.2f} MB)")
+
     except Exception as e:
         await interaction.followup.send(f"❌ Błąd zapisu: `{e}`", ephemeral=True)
 
+# ===== /dodajlink (plik z linku na hosting) =====
 @tree.command(name="dodajlink", description="Pobierz plik z linku i zapisz na hostingu")
 @app_commands.describe(url="Link do pliku", nazwa="Klucz produktu (np. ddos)")
 async def dodajlink_cmd(interaction: discord.Interaction, url: str, nazwa: str):
@@ -149,7 +154,7 @@ async def dodajlink_cmd(interaction: discord.Interaction, url: str, nazwa: str):
 
     await interaction.response.defer(ephemeral=True)
 
-    key = nazwa.lower()
+    key = nazwa.lower().strip()
     if key not in PRODUCTS:
         await interaction.followup.send(
             f"❌ Nieznany klucz: `{nazwa}`\nDostępne: {', '.join(PRODUCTS.keys())}",
@@ -175,9 +180,12 @@ async def dodajlink_cmd(interaction: discord.Interaction, url: str, nazwa: str):
         await interaction.followup.send(
             f"✅ Zapisano `{p['file']}` ({size_mb:.2f} MB)", ephemeral=True
         )
+        print(f"[+] Downloaded {url} -> {file_path} ({size_mb:.2f} MB)")
+
     except Exception as e:
         await interaction.followup.send(f"❌ Błąd: `{e}`", ephemeral=True)
 
+# ===== /usunplik =====
 @tree.command(name="usunplik", description="Usuń plik z hostingu")
 @app_commands.describe(nazwa="Klucz produktu")
 async def usunplik_cmd(interaction: discord.Interaction, nazwa: str):
@@ -185,7 +193,7 @@ async def usunplik_cmd(interaction: discord.Interaction, nazwa: str):
         await interaction.response.send_message("❌ Tylko admin.", ephemeral=True)
         return
 
-    key = nazwa.lower()
+    key = nazwa.lower().strip()
     if key not in PRODUCTS:
         await interaction.response.send_message(f"❌ Nieznany klucz: `{nazwa}`", ephemeral=True)
         return
@@ -199,6 +207,7 @@ async def usunplik_cmd(interaction: discord.Interaction, nazwa: str):
     os.remove(file_path)
     await interaction.response.send_message(f"🗑️ Usunięto `{p['file']}`.", ephemeral=True)
 
+# ===== /produkty =====
 @tree.command(name="produkty", description="Lista produktów")
 async def produkty_cmd(interaction: discord.Interaction):
     e = discord.Embed(title="📦 OFO Store — Produkty", color=discord.Color.green())
@@ -214,6 +223,7 @@ async def produkty_cmd(interaction: discord.Interaction):
     e.timestamp = now()
     await interaction.response.send_message(embed=e, ephemeral=True)
 
+# ===== /ping =====
 @tree.command(name="ping", description="Ping")
 async def ping_cmd(interaction: discord.Interaction):
     await interaction.response.send_message(f"🏓 Pong! {round(bot.latency * 1000)}ms", ephemeral=True)
