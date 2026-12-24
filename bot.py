@@ -1,4 +1,4 @@
-# bot.py — OFO Store Bot
+# bot.py — OFO Store Bot: /zaplacone wysyła plik (produkt + kupujący + sprzedający)
 # wymagania: discord.py==2.3.2, python-dotenv==1.0.0, aiohttp, audioop-lts
 
 import discord
@@ -43,9 +43,15 @@ async def on_ready():
 @tree.command(name="zaplacone", description="Wyślij plik na tym kanale")
 @app_commands.describe(
     produkt="deepseek / chatgpt / ddos / ofoonline",
-    kupujacy="Osoba kupująca (opcjonalnie, domyślnie Ty)"
+    kupujacy="Osoba kupująca (opcjonalnie)",
+    sprzedajacy="Osoba sprzedająca (opcjonalnie)"
 )
-async def zaplacone_cmd(interaction: discord.Interaction, produkt: str, kupujacy: discord.Member = None):
+async def zaplacone_cmd(
+    interaction: discord.Interaction,
+    produkt: str,
+    kupujacy: discord.Member = None,
+    sprzedajacy: discord.Member = None
+):
     await interaction.response.defer(ephemeral=True)
 
     key = produkt.lower()
@@ -65,10 +71,9 @@ async def zaplacone_cmd(interaction: discord.Interaction, produkt: str, kupujacy
         )
         return
 
-    # kupujący: jeśli podano, to ten; jeśli nie — osoba, która wpisała komendę
+    # domyślnie: kupujący i sprzedający = osoba, która wpisała komendę
     buyer = kupujacy if kupujacy else interaction.user
-    # sprzedający = osoba, która wpisała /zaplacone
-    seller = interaction.user
+    seller = sprzedajacy if sprzedajacy else interaction.user
 
     e = discord.Embed(
         title="✅ Płatność potwierdzona!",
@@ -83,10 +88,7 @@ async def zaplacone_cmd(interaction: discord.Interaction, produkt: str, kupujacy
         ),
         color=discord.Color.green()
     )
-
-    # avatar kupującego
     e.set_thumbnail(url=buyer.display_avatar.url)
-
     e.set_footer(text=f"OFO // Anonymous Security Division • Kupujący: {buyer.id} • Sprzedający: {seller.id}")
     e.timestamp = now()
 
