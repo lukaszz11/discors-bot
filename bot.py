@@ -1,4 +1,4 @@
-# bot.py — OFO Store Bot: /zaplacone wysyła plik (produkt + kupujący + sprzedający)
+# bot.py — OFO Store Bot: /zaplacone (produkt + kupujacy + sprzedajacy) + /dodaj
 # wymagania: discord.py==2.3.2, python-dotenv==1.0.0, aiohttp, audioop-lts
 
 import discord
@@ -40,17 +40,18 @@ async def on_ready():
     except Exception as e:
         print(f"[-] Sync error: {e}")
 
+# ===== /zaplacone (3 WYMAGANE POLA) =====
 @tree.command(name="zaplacone", description="Wyślij plik na tym kanale")
 @app_commands.describe(
     produkt="deepseek / chatgpt / ddos / ofoonline",
-    kupujacy="Osoba kupująca (opcjonalnie)",
-    sprzedajacy="Osoba sprzedająca (opcjonalnie)"
+    kupujacy="Nick gracza kupującego (@wzmianka)",
+    sprzedajacy="Nick sprzedającego (@wzmianka)"
 )
 async def zaplacone_cmd(
     interaction: discord.Interaction,
     produkt: str,
-    kupujacy: discord.Member = None,
-    sprzedajacy: discord.Member = None
+    kupujacy: discord.Member,
+    sprzedajacy: discord.Member
 ):
     await interaction.response.defer(ephemeral=True)
 
@@ -71,25 +72,22 @@ async def zaplacone_cmd(
         )
         return
 
-    # domyślnie: kupujący i sprzedający = osoba, która wpisała komendę
-    buyer = kupujacy if kupujacy else interaction.user
-    seller = sprzedajacy if sprzedajacy else interaction.user
-
     e = discord.Embed(
         title="✅ Płatność potwierdzona!",
         description=(
             f"**Produkt:** {p['emoji']} **{p['name']}**\n\n"
-            f"**Kupujący:** {buyer.mention}\n"
-            f"**ID kupującego:** `{buyer.id}`\n\n"
-            f"**Sprzedający:** {seller.mention}\n"
-            f"**ID sprzedającego:** `{seller.id}`\n\n"
+            f"**Kupujący:** {kupujacy.mention}\n"
+            f"**ID kupującego:** `{kupujacy.id}`\n\n"
+            f"**Sprzedający:** {sprzedajacy.mention}\n"
+            f"**ID sprzedającego:** `{sprzedajacy.id}`\n\n"
             f"Dziękujemy za zakup w **OFO Store**!\n"
             f"Plik do pobrania znajduje się w załączniku poniżej 👇"
         ),
         color=discord.Color.green()
     )
-    e.set_thumbnail(url=buyer.display_avatar.url)
-    e.set_footer(text=f"OFO // Anonymous Security Division • Kupujący: {buyer.id} • Sprzedający: {seller.id}")
+    # avatar kupującego
+    e.set_thumbnail(url=kupujacy.display_avatar.url)
+    e.set_footer(text=f"OFO // Anonymous Security Division • Kupujący: {kupujacy.id} • Sprzedający: {sprzedajacy.id}")
     e.timestamp = now()
 
     try:
@@ -100,6 +98,7 @@ async def zaplacone_cmd(
 
     await interaction.followup.send("✅ Plik wysłany.", ephemeral=True)
 
+# ===== /dodaj =====
 @tree.command(name="dodaj", description="Dodaj plik z załącznika na hosting")
 @app_commands.describe(produkt="deepseek / chatgpt / ddos / ofoonline", zalacznik="Plik do zapisania")
 async def dodaj_cmd(interaction: discord.Interaction, produkt: str, zalacznik: discord.Attachment):
@@ -134,6 +133,7 @@ async def dodaj_cmd(interaction: discord.Interaction, produkt: str, zalacznik: d
     except Exception as e:
         await interaction.followup.send(f"❌ Błąd zapisu: `{e}`", ephemeral=True)
 
+# ===== /dodajlink =====
 @tree.command(name="dodajlink", description="Pobierz plik z linku i zapisz na hostingu")
 @app_commands.describe(url="Link do pliku", nazwa="Klucz produktu (np. ddos)")
 async def dodajlink_cmd(interaction: discord.Interaction, url: str, nazwa: str):
@@ -173,6 +173,7 @@ async def dodajlink_cmd(interaction: discord.Interaction, url: str, nazwa: str):
     except Exception as e:
         await interaction.followup.send(f"❌ Błąd: `{e}`", ephemeral=True)
 
+# ===== /usunplik =====
 @tree.command(name="usunplik", description="Usuń plik z hostingu")
 @app_commands.describe(nazwa="Klucz produktu")
 async def usunplik_cmd(interaction: discord.Interaction, nazwa: str):
@@ -194,6 +195,7 @@ async def usunplik_cmd(interaction: discord.Interaction, nazwa: str):
     os.remove(file_path)
     await interaction.response.send_message(f"🗑️ Usunięto `{p['file']}`.", ephemeral=True)
 
+# ===== /produkty =====
 @tree.command(name="produkty", description="Lista produktów")
 async def produkty_cmd(interaction: discord.Interaction):
     e = discord.Embed(title="📦 OFO Store — Produkty", color=discord.Color.green())
@@ -209,6 +211,7 @@ async def produkty_cmd(interaction: discord.Interaction):
     e.timestamp = now()
     await interaction.response.send_message(embed=e, ephemeral=True)
 
+# ===== /ping =====
 @tree.command(name="ping", description="Ping")
 async def ping_cmd(interaction: discord.Interaction):
     await interaction.response.send_message(f"🏓 Pong! {round(bot.latency * 1000)}ms", ephemeral=True)
